@@ -1,24 +1,37 @@
+# syntax=docker/dockerfile:1
+
 FROM node:20-alpine
 
-RUN npm install -g pnpm
+ARG APP_PATH=apps/api
+ARG PNPM_VERSION=10.33.0
 
-WORKDIR /app
+ENV NODE_ENV=production \
+    PNPM_HOME=/usr/local/share/pnpm \
+    PATH=$PNPM_HOME:$PATH
 
-COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN apk add --no-cache bash \
+  && corepack enable \
+  && corepack prepare pnpm@${PNPM_VERSION} --activate
 
-COPY . .
+WORKDIR /workspace
 
-# Build TypeScript
-RUN pnpm build
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY packages ./packages
+COPY apps ./apps
 
-# Run migrations during build (requires database to be running)
-# You'll need a build-time database connection
-# Alternative: Run migrations at startup
+RUN pnpm install --filter @mashsia/api... --frozen-lockfile
+
+WORKDIR /workspace/${APP_PATH}
+
+
+RUN pnpm build \
+
+  && install -Dm755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+
 EXPOSE 3000
 
-# Use a startup script that runs migrations before starting the app
-COPY docker-entrypoint.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
-ENTRYPOINT ["docker-entrypoint.sh"]
+
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+
 CMD ["node", "dist/server.js"]
