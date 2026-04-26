@@ -1,7 +1,30 @@
-# Tauri + React + Typescript
+# Mashsia POS Terminal
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+Desktop POS terminal built with **Vite + React + Tauri**.
 
-## Recommended IDE Setup
+## Prerequisites
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+- Node.js + `pnpm`
+- Rust toolchain (for Tauri)
+
+## Run (dev)
+
+```bash
+pnpm install
+pnpm dev
+```
+
+## Configure API URL
+
+Create `apps/pos-terminal/.env.local`:
+
+```env
+VITE_API_URL=http://localhost:3000
+VITE_TERMINAL_ID=POS-001
+```
+
+If you run the full Docker stack with Nginx, you can also point it at:
+
+```env
+VITE_API_URL=http://localhost/api
+```

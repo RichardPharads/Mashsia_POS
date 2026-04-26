@@ -9,9 +9,14 @@ services:
     volumes:
       - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - dashboard
-      - api
-      - minio
+      api:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
+      minio:
+        condition: service_started
+    networks:
+      - pos_net
   postgres:
     image: postgres:16-alpine
     container_name: pos_postgres
@@ -23,11 +28,25 @@ services:
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos -d posdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - pos_net
 
   redis:
     image: redis:7-alpine
     container_name: pos_redis
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - pos_net
 
 
   api:
@@ -37,27 +56,38 @@ services:
     container_name: pos_api
     restart: unless-stopped
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     env_file:
       - ../apps/api/.env
     environment:
       DATABASE_URL: postgres://pos:pospassword@postgres:5432/posdb
       REDIS_URL: redis://redis:6379
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks:
+      - pos_net
 
 
   dashboard:
     build:
-      context: ../apps/dashboard
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: apps/my-app/Dockerfile
     container_name: pos_dashboard
     restart: unless-stopped
     depends_on:
-      - api
-    env_file:
-      - ../apps/dashboard/.env
+      api:
+        condition: service_healthy
     environment:
-      API_URL: http://api:3000
+      NEXT_PUBLIC_API_URL: /api
+      PORT: 4000
+    networks:
+      - pos_net
 
 
   
@@ -70,6 +100,8 @@ services:
       - "8000:8000"
     volumes:
       - chroma_data:/chroma
+    networks:
+      - pos_net
 
   minio:
     image: minio/minio:latest
@@ -84,8 +116,14 @@ services:
       - "9001:9001"
     volumes:
       - minio_data:/data
+    networks:
+      - pos_net
 
 volumes:
   postgres_data:
   chroma_data:
   minio_data:
+
+networks:
+  pos_net:
+    driver: bridge

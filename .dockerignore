@@ -1,3 +1,25 @@
+**/node_modules
+**/.next
+**/dist
+**/build
+**/.turbo
+**/.cache
+**/.vite
+**/coverage
+**/*.log
+
+**/target
+**/.tauri
+**/Cargo.lock
+
+.git
+.github
+.cursor
+.vscode
+
+*.env
+deployments/.env.prod
+
 # Global Node.js artifacts
 node_modules
 **/node_modules

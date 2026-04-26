@@ -6,14 +6,16 @@ services:
     container_name: pos_nginx_prod
     ports:
       - "80:80"
-      - "443:443" # Added for SSL
     volumes:
-      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
-      - ./certs:/etc/nginx/ssl:ro # Mount your SSL certificates here
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - dashboard
-      - api
+      api:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
     restart: always
+    networks:
+      - pos_net
 
   postgres:
     image: postgres:16-alpine
@@ -21,40 +23,64 @@ services:
     restart: always
     environment:
       # NEVER hardcode passwords in prod; use a .env file
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER:-pos}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
+      POSTGRES_DB: ${DB_NAME:-posdb}
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-pos} -d ${DB_NAME:-posdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
     deploy:
       resources:
         limits:
           memory: 1gb # Enterprise tip: prevent one container from crashing the host
+    networks:
+      - pos_net
 
   api:
     build:
-      context: ../../apps/api # Adjusted path to find the app code
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: apps/api/Dockerfile
+      args:
+        APP_PATH: apps/api
     container_name: pos_api_prod
     restart: always
     env_file:
       - .env.prod
     environment:
-      DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}
+      DATABASE_URL: postgres://${DB_USER:-pos}:${DB_PASSWORD:-change-me}@postgres:5432/${DB_NAME:-posdb}
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - pos_net
 
   dashboard:
     build:
-      context: ../../apps/dashboard
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: apps/my-app/Dockerfile
     container_name: pos_dashboard_prod
     restart: always
     env_file:
       - .env.prod
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_URL: /api
+      PORT: 4000
+    networks:
+      - pos_net
 
   minio:
     image: minio/minio:latest
@@ -62,12 +88,14 @@ services:
     restart: always
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
+      MINIO_ROOT_USER: ${MINIO_USER:-posminio}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:-change-me}
     # In prod, we usually don't expose 9000/9001 to the public web
     # Nginx should proxy these via a subdomain (e.g., s3.yourdomain.com)
     volumes:
       - minio_prod_data:/data
+    networks:
+      - pos_net
 
   # Redis & ChromaDB usually don't need ports exposed in prod 
   # as long as they are on the same docker network.
@@ -75,6 +103,13 @@ services:
     image: redis:7-alpine
     container_name: pos_redis_prod
     restart: always
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    networks:
+      - pos_net
 
   chromadb:
     image: chromadb/chroma:latest
@@ -82,8 +117,14 @@ services:
     restart: always
     volumes:
       - chroma_prod_data:/chroma
+    networks:
+      - pos_net
 
 volumes:
   postgres_prod_data:
   chroma_prod_data:
   minio_prod_data:
+
+networks:
+  pos_net:
+    driver: bridge
